@@ -4,27 +4,27 @@
 
 ## Java JDBC 系统
 
-新增运行系统位于 `system/`，Java/Maven 构建、集成验收和免费云端部署分别见其 [README](../system/README.md)、[测试证据](../system/qa/) 与 [部署手册](../system/docs/DEPLOYMENT.md)。根目录本脚本仍核对已审阅的 83 页报告及 61 表设计基线，不替代应用业务验收。原报告的实施同步稿在云端验收后更新。
+运行系统位于 `system/`。Java/Maven 构建、集成验收与部署见[运行说明](../system/README.md)、[测试证据](../system/qa/)与[部署手册](../system/docs/DEPLOYMENT.md)。
 
 ## 直接阅读
 
 `分析设计文档/`已提供审核后的PDF和ZIP。下载后即可阅读，无须先安装Python、LaTeX或绘图软件。
 
-## 核对历史排版基线
+## 核对当前交付文件
 
-Python环境安装`tools/requirements.txt`中的依赖后，可执行：
+Python 环境安装 `pypdf` 后，可执行：
 
 ```powershell
 python tools/verify-release.py
 ```
 
-该检查核对文件校验和、报告83页、55张图号清单、数据库规模、两个UML图册、十张ERD及相对链接。它不重新绘制或重新编译，不替代目视检查或业务验收。
+该命令核对交付文件的 SHA-256、报告页数、图号索引与 PDF 内各图题注，并检查源文件和图册压缩包能否读取。
 
-审核过的修改若需要重新生成校验清单，使用`python tools/verify-release.py --write-manifest`；该模式按仓库规则统一文本为LF换行，再更新校验记录和SHA-256清单，确保Git上传前后内容一致。
+经确认的修改可用 `python tools/verify-release.py --write-manifest` 更新 SHA-256 清单。清单按 Git 的行尾规则计算，文件本身保持原样。
 
 ## 重建历史排版基线
 
-以下脚本会写入主报告发布路径。复现历史排版时，请在独立副本中执行。
+以下命令适用于早期报告的 Git 检出副本，构建时会写入该副本的主报告发布路径。当前报告的重建步骤见页首源文件包。
 
 保持整个目录结构，从`report/main.tex`修改。报告使用Windows中文字体，图版工具还需相应字体；其他平台需自行配置兼容字体。Tectonic构建使用本机已有资源缓存，首次配置可能需要另行联网准备缓存。
 

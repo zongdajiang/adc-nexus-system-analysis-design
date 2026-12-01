@@ -4,6 +4,9 @@ param(
 )
 $ErrorActionPreference='Stop'
 $revisionBuildRoot=Split-Path -Parent $PSScriptRoot
+if (Test-Path -LiteralPath (Join-Path $revisionBuildRoot '分析设计文档/序列图消息标注核验.json')) {
+    throw 'Use the submitted report source archive. This script builds the historical report.'
+}
 function Invoke-RevisionCheck([string]$Script) {
     & $Python (Join-Path $PSScriptRoot $Script)
     if ($LASTEXITCODE -ne 0) { throw ('Failed: '+$Script) }

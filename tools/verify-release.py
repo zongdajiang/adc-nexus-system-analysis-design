@@ -3,6 +3,7 @@ from pathlib import Path
 from hashlib import sha256
 from io import BytesIO
 import argparse
+import csv
 import json
 import re
 import sqlite3
@@ -11,12 +12,13 @@ import zipfile
 import sys
 import xml.etree.ElementTree as ET
 from pypdf import PdfReader
-from figure_registry import figures
 
 sys.stdout.reconfigure(encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "SHA256SUMS.txt"
+REPORT_DIR = ROOT / "分析设计文档"
+CURRENT_REPORT_AUDIT = REPORT_DIR / "序列图消息标注核验.json"
 
 
 def digest(path):
@@ -42,7 +44,82 @@ def canonicalize_text():
                 path.write_bytes(data.replace(b"\r\n",b"\n"))
 
 
+def current_checksums():
+    raw = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--eol", "-z"],
+        cwd=ROOT,
+    )
+    checksums = {}
+    for item in raw.decode("utf-8").split("\0"):
+        if not item:
+            continue
+        attributes, name = item.split("\t", 1)
+        if name == MANIFEST.name:
+            continue
+        data = (ROOT / name).read_bytes()
+        if attributes.split()[1] in ("w/crlf", "w/mixed"):
+            data = data.replace(b"\r\n", b"\n")
+        checksums[name] = sha256(data).hexdigest()
+    return checksums
+
+
+def verify_current_report():
+    audit = json.loads(CURRENT_REPORT_AUDIT.read_text(encoding="utf-8-sig"))
+    pdf = REPORT_DIR / "ADC_Nexus_主文档.pdf"
+    report_hash = digest(pdf)
+    if report_hash != audit["pdf_sha256"]:
+        raise ValueError("报告 PDF 与序列图核验记录的校验值不一致")
+    reader = PdfReader(pdf)
+    page_count = len(reader.pages)
+    if page_count != audit["pdf_pages"]:
+        raise ValueError(f"报告页数与核验记录不一致：{page_count}")
+    with (REPORT_DIR / "报告图版核查.csv").open(encoding="utf-8-sig", newline="") as source:
+        figures = list(csv.DictReader(source))
+    numbers = [int(row["图号"]) for row in figures]
+    if numbers != list(range(1, audit["numbered_figures"] + 1)):
+        raise ValueError("报告图版索引的图号缺失、重复或顺序有误")
+    page_text = [re.sub(r"\s+", "", page.extract_text() or "") for page in reader.pages]
+    for number, row in zip(numbers, figures):
+        page = int(row["PDF 页"])
+        title = re.sub(r"\s+", "", row["图题"])
+        if not 1 <= page <= page_count or f"图{number}{title}" not in page_text[page - 1]:
+            raise ValueError(f"报告图 {number} 的题注与索引不一致：PDF 第 {page} 页")
+    for archive_path in REPORT_DIR.glob("*.zip"):
+        with zipfile.ZipFile(archive_path) as archive:
+            bad_entry = archive.testzip()
+            if bad_entry:
+                raise ValueError(f"{archive_path.name} 包含无法读取的文件：{bad_entry}")
+    return {"passed": True, "report_pages": page_count, "numbered_figures": len(numbers),
+            "report_sha256": report_hash}
+
+
+def check_current_delivery(write_manifest):
+    result = verify_current_report()
+    checksums = current_checksums()
+    if write_manifest:
+        MANIFEST.write_text(
+            "".join(f"{checksum}  {name}\n" for name, checksum in sorted(checksums.items())),
+            encoding="utf-8", newline="\n",
+        )
+    else:
+        expected = {line[66:]: line[:64] for line in MANIFEST.read_text(encoding="utf-8").splitlines() if line}
+        missing = expected.keys() - checksums.keys()
+        unlisted = checksums.keys() - expected.keys()
+        mismatched = {name for name in expected.keys() & checksums.keys() if expected[name] != checksums[name]}
+        if missing or unlisted or mismatched:
+            details = [
+                f"{label}: {', '.join(sorted(names))}"
+                for label, names in (("缺失", missing), ("未列入清单", unlisted), ("校验值不一致", mismatched))
+                if names
+            ]
+            raise ValueError("\n".join(details))
+    result["publication_files"] = len(checksums)
+    return result
+
+
 def verify():
+    from figure_registry import figures
+
     registry = figures()
     assert len(registry) == 55
     assert registry == json.loads((ROOT/"qa/figure-order-manifest.json").read_text(encoding="utf-8"))
@@ -143,6 +220,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--write-manifest",action="store_true")
     args = parser.parse_args()
+    if CURRENT_REPORT_AUDIT.is_file():
+        print(json.dumps(check_current_delivery(args.write_manifest), ensure_ascii=False, indent=2))
+        return
     if args.write_manifest:
         canonicalize_text()
     result = verify()
